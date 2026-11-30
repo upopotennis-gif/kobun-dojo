@@ -307,6 +307,16 @@
     font-size:.78rem;
     letter-spacing:.04em;
   }
+  .passage-credit{
+    margin-top:10px;
+    padding-top:8px;
+    border-top:1px dashed var(--line);
+    font-size:.875rem;
+    line-height:1.7;
+    color:var(--ink-soft);
+  }
+  .passage-credit a{ color:var(--ai); display:inline-block; padding:10px 0; }
+  footer a{ color:var(--ai); }
   .passage-box p{
     font-family:'Shippori Mincho',serif;
     font-size:.98rem;
@@ -480,6 +490,19 @@ nav.sister a:hover{ border-color:var(--ai); color:var(--ai); }
 nav.sister a[aria-current]{ background:var(--ai); border-color:var(--ai); color:var(--surface); font-weight:700; }
 
 
+/* ==== 総復習（複数の単元から出題） ==== */
+.mix-switch{ display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:0 0 16px; }
+.mix-tab{ min-height:46px; border:1.5px solid var(--line); background:var(--bg); color:var(--ink); border-radius:10px;
+  padding:8px 6px; font-family:'Zen Maru Gothic',sans-serif; font-size:.95rem; font-weight:700; line-height:1.35; cursor:pointer; }
+.mix-tab[aria-pressed="true"]{ background:var(--ai); color:var(--surface); border-color:var(--ai); }
+.mix-tools{ margin:0 0 16px; padding:12px 14px; background:var(--surface-2); border-radius:8px; }
+.mix-hint{ margin:0 0 10px; font-size:.9rem; line-height:1.7; }
+.mix-tools .chip{ min-height:44px; font-size:.9rem; }
+.chip.chip-all{ display:none; border-style:dashed; color:var(--ai); font-weight:700; }
+.mix-on .chip.chip-all{ display:inline-block; }
+.mix-on .chip.active::before{ content:"✓ "; }
+.chip:disabled{ opacity:.45; cursor:not-allowed; }
+
 /* ==== 単語道場・常識道場 追加分 ==== */
 nav.sister{ display:flex; justify-content:center; gap:6px; flex-wrap:wrap; margin:0 0 18px; }
 nav.sister a{ font-size:.82rem; padding:6px 14px; border-radius:999px; border:1px solid var(--line);
@@ -567,6 +590,18 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
           <li><span class="num">一</span>単元を選ぶ（先に「学習ガイド」で要点を読むのがおすすめ）</li>
           <li><span class="num">二</span>「クイズを始める」を押して4択に挑戦</li>
         </ol>
+
+        <div class="mix-switch" role="group" aria-label="出題のしかた">
+          <button type="button" class="mix-tab" id="mode-single" aria-pressed="true">単元をひとつ</button>
+          <button type="button" class="mix-tab" id="mode-mix" aria-pressed="false">総復習（複数）</button>
+        </div>
+        <div class="mix-tools" id="mix-tools" hidden>
+          <p class="mix-hint">復習したい単元をいくつでも押してください。選んだ中から10問をまぜて出します。</p>
+          <div class="chips">
+            <button type="button" class="chip" id="mix-all">すべて選ぶ</button>
+            <button type="button" class="chip" id="mix-none">選択を外す</button>
+          </div>
+        </div>
 
         <div id="unit-groups"></div>
 
@@ -756,6 +791,7 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
     return found;
   }
   function unitLabelOf(uid){
+    if(uid === "__mix__") return "総復習（複数の" + CONFIG.unitWord + "）";
     var u = findUnit(uid);
     return u ? u.label : uid;
   }
@@ -852,13 +888,19 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
       wrap.appendChild(h3);
       var chips = document.createElement("div");
       chips.className = "chips";
+      var allBtn = document.createElement("button");
+      allBtn.type = "button";
+      allBtn.className = "chip chip-all";
+      allBtn.textContent = "まとめて選ぶ";
+      allBtn.addEventListener("click", function(){ toggleMixGroup(group); });
+      chips.appendChild(allBtn);
       group.items.forEach(function(item){
         var btn = document.createElement("button");
         btn.type = "button";
         btn.className = "chip";
         btn.textContent = item.label;
         btn.dataset.unitId = item.id;
-        btn.addEventListener("click", function(){ selectUnit(item); });
+        btn.addEventListener("click", function(){ if(mixMode) toggleMix(item); else selectUnit(item); });
         chips.appendChild(btn);
       });
       wrap.appendChild(chips);
@@ -866,6 +908,163 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
     });
   }
   renderUnitGroups();
+
+  var MIX = {
+    key: CONFIG.storeKey + ".mix", word: CONFIG.unitWord, size: SET_SIZE,
+    pool: function(u){ return poolOf(u); },
+    qid: function(q){ return q.id; },
+    unitOf: function(q){   // 単語道場は番号の範囲で分けているので、選んだ範囲の中から探す
+      var hit = null;
+      mixUnits().forEach(function(u){
+        if(!hit && poolOf(u).some(function(x){ return x.id === q.id; })) hit = u.id;
+      });
+      return hit;
+    },
+    take: function(list, n){ return pickDistinct(list, n); },
+    begin: function(qs, title){ beginQuiz(qs.map(shuffleChoices), title); }
+  };
+
+  // ===================== 総復習（いくつかの単元をまぜて出す） =====================
+  var mixMode = false;    // 単元選びの画面が「総復習」になっているか
+  var isMix = false;      // いま解いているセットが総復習か
+  var mixTitle = "";
+  var mixIds = (function(){
+    try{ var a = JSON.parse(window.localStorage.getItem(MIX.key) || "[]"); return Array.isArray(a) ? a : []; }
+    catch(e){ return []; }
+  })();
+  var mixEl = {};
+  ["mode-single","mode-mix","mix-tools","mix-all","mix-none"].forEach(function(id){ mixEl[id] = document.getElementById(id); });
+
+  function mixSave(){ try{ window.localStorage.setItem(MIX.key, JSON.stringify(mixIds)); }catch(e){} }
+  function mixAllUnits(){
+    var out = [];
+    UNITS.forEach(function(g){ g.items.forEach(function(it){ if(MIX.pool(it).length) out.push(it); }); });
+    return out;
+  }
+  function mixUnits(){ return mixAllUnits().filter(function(u){ return mixIds.indexOf(u.id) >= 0; }); }
+
+  function mixRefresh(){
+    var ok = {};
+    mixAllUnits().forEach(function(u){ ok[u.id] = true; });
+    Array.prototype.forEach.call(els.unitGroups.querySelectorAll(".chip"), function(chip){
+      var id = chip.dataset.unitId;
+      if(!id) return;
+      if(mixMode){
+        chip.disabled = !ok[id];
+        chip.classList.toggle("active", !!ok[id] && mixIds.indexOf(id) >= 0);
+        chip.setAttribute("aria-pressed", String(!!ok[id] && mixIds.indexOf(id) >= 0));
+      } else {
+        chip.disabled = false;
+        chip.classList.remove("active");
+        chip.removeAttribute("aria-pressed");
+      }
+    });
+    var countEl = document.getElementById("selected-unit-count");
+    if(mixMode){
+      var us = mixUnits();
+      var names = us.slice(0, 4).map(function(u){ return u.label; }).join("、") + (us.length > 4 ? " ほか" + (us.length - 4) : "");
+      els.selectedUnitLabel.textContent = us.length + MIX.word + "（" + names + "）";
+      if(countEl) countEl.textContent = "";
+      els.selectedUnitBox.hidden = !us.length;
+      els.btnMakeQuiz.disabled = !us.length;
+      els.btnMakeQuiz.textContent = "総復習を始める（10問）";
+      els.btnViewGuide.disabled = true;
+    } else {
+      els.btnMakeQuiz.textContent = "クイズを始める";
+      if(selectedUnit){
+        selectUnit(selectedUnit);
+      } else {
+        els.selectedUnitBox.hidden = true;
+        els.btnMakeQuiz.disabled = true;
+        els.btnViewGuide.disabled = true;
+      }
+    }
+  }
+
+  function setMixMode(on){
+    mixMode = on;
+    if(!on) isMix = false;
+    mixEl["mode-single"].setAttribute("aria-pressed", String(!on));
+    mixEl["mode-mix"].setAttribute("aria-pressed", String(on));
+    mixEl["mix-tools"].hidden = !on;
+    els.unitGroups.classList.toggle("mix-on", on);
+    var rb = document.querySelector(".range-box");
+    if(rb) rb.hidden = on;
+    clearError();
+    mixRefresh();
+  }
+
+  function toggleMix(item){
+    var at = mixIds.indexOf(item.id);
+    if(at >= 0) mixIds.splice(at, 1); else mixIds.push(item.id);
+    mixSave(); clearError(); mixRefresh();
+  }
+  function toggleMixGroup(group){
+    var ids = group.items.filter(function(it){ return MIX.pool(it).length; }).map(function(it){ return it.id; });
+    var allOn = ids.length && ids.every(function(id){ return mixIds.indexOf(id) >= 0; });
+    ids.forEach(function(id){
+      var at = mixIds.indexOf(id);
+      if(allOn){ mixIds.splice(at, 1); } else if(at < 0){ mixIds.push(id); }
+    });
+    mixSave(); clearError(); mixRefresh();
+  }
+
+  mixEl["mode-single"].addEventListener("click", function(){ setMixMode(false); });
+  mixEl["mode-mix"].addEventListener("click", function(){ setMixMode(true); });
+  mixEl["mix-all"].addEventListener("click", function(){
+    mixIds = mixAllUnits().map(function(u){ return u.id; });
+    mixSave(); mixRefresh();
+  });
+  mixEl["mix-none"].addEventListener("click", function(){ mixIds = []; mixSave(); mixRefresh(); });
+
+  // 1つの単元から n 問。直近に出した問題は後回しにする（ふだんの出題と同じ考え方）
+  function mixPickFrom(unit, n){
+    var pool = MIX.pool(unit);
+    var seen = store.recent[unit.id] || [];
+    var fresh = pool.filter(function(q){ return seen.indexOf(MIX.qid(q)) < 0; });
+    var picked;
+    if(fresh.length >= n){
+      picked = MIX.take(shuffleArray(fresh), n);
+    } else {
+      picked = MIX.take(shuffleArray(fresh).concat(
+        shuffleArray(pool.filter(function(q){ return fresh.indexOf(q) < 0; }))), n);
+      store.recent[unit.id] = [];
+    }
+    rememberAsked(unit.id, picked);
+    return picked;
+  }
+
+  function startMix(){
+    clearError();
+    var units = shuffleArray(mixUnits());
+    if(!units.length){
+      showError("総復習に入れる" + MIX.word + "を、1つ以上選んでください。");
+      switchView("setup");
+      return;
+    }
+    // 10問を、選んだ単元に1問ずつ順に配る（単元が10より多ければ、そのつど違う10単元から1問ずつ）
+    var alloc = units.map(function(){ return 0; }), i;
+    for(i = 0; i < MIX.size; i++) alloc[i % units.length]++;
+    var picked = [];
+    units.forEach(function(u, k){ if(alloc[k]) picked = picked.concat(mixPickFrom(u, alloc[k])); });
+    // 問題の少ない単元があって足りないときは、ほかの単元から補う
+    units.forEach(function(u){
+      if(picked.length >= MIX.size) return;
+      var rest = shuffleArray(MIX.pool(u).filter(function(q){ return picked.indexOf(q) < 0; }));
+      picked = picked.concat(rest.slice(0, MIX.size - picked.length));
+    });
+    isWrongReview = false;
+    isMix = true;
+    mixTitle = "総復習（" + units.length + MIX.word + "から）";
+    MIX.begin(shuffleArray(picked), mixTitle);
+  }
+
+  // 総復習では、答えたあとに「どの単元の問題だったか」を見せる（答える前は伏せる）
+  function mixShowUnit(q){
+    if(!isMix || isWrongReview) return;
+    var uid = q ? MIX.unitOf(q) : null;
+    els.quizUnit.textContent = mixTitle + (uid ? "　この問題：" + unitLabelOf(uid) : "");
+  }
 
   function selectUnit(item){
     selectedUnit = item;
@@ -963,6 +1162,8 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
 
   function startQuiz(){
     clearError();
+    if(mixMode){ startMix(); return; }
+    isMix = false;
     if(!selectedUnit) return;
     isWrongReview = false;
     var qs = pickQuizForUnit(selectedUnit);
@@ -993,6 +1194,7 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
     var q = quizData[currentIndex];
     els.quizCount.textContent = "問 " + (currentIndex+1) + " / " + quizData.length;
     els.quizScore.textContent = "正解 " + score;
+    mixShowUnit(null);
     els.quizPrompt.textContent = q.p || "";
     els.quizPrompt.hidden = !q.p;
     els.quizQuestion.innerHTML = markup(q.q);
@@ -1032,6 +1234,7 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
     recordAnswer(q.id, isCorrect);
     saveStore();
     if(window.Tsukumo) Tsukumo.answer(isCorrect);   // 付喪神（道場共通/tsukumo）
+    mixShowUnit(q);
     updateDots();
     els.quizScore.textContent = "正解 " + score;
 
@@ -1084,7 +1287,9 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
     els.resultMessage.textContent = msg;
 
     if(window.Tsukumo) Tsukumo.finish(total, score);
-    if(selectedUnit && !isWrongReview){
+    if(isMix && !isWrongReview){
+      recordQuizFinished("__mix__", total, score);
+    } else if(selectedUnit && !isWrongReview){
       recordQuizFinished(selectedUnit.id, total, score);
     } else {
       saveStore();
@@ -1093,8 +1298,8 @@ svg.zu .zo{ fill:none; stroke:var(--ink); stroke-width:1.5; }
     var wrongCount = results.filter(function(r){ return r === "wrong"; }).length;
     els.btnWrongOnly.hidden = (wrongCount === 0);
     if(wrongCount) els.btnWrongOnly.textContent = "間違えた" + wrongCount + "問だけもう一度";
-    els.btnGuideFromResult.hidden = !selectedUnit || isWrongReview;
-    els.btnNewQuiz.hidden = !selectedUnit || isWrongReview;
+    els.btnGuideFromResult.hidden = mixMode || !selectedUnit || isWrongReview;
+    els.btnNewQuiz.hidden = (!selectedUnit && !mixMode) || isWrongReview;
 
     switchView("result");
   }
