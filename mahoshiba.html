@@ -111,6 +111,9 @@ const PAIRS = [
   {w:"なり", ks:["終止形","連体形"]},
 ];
 const PAIR_OPTS = ["未然形・已然形","終止形・連体形","連用形・連体形","未然形・連用形"];
+// 「〇〇形につくのはどれ？」の誤答に出さない語。表では別の行にあるが、条件しだいでその形にもつく語
+// （り＝サ変の未然形／べし・まじ・らむ・めり・らし＝ラ変型には連体形、と＝連体形にもつく／に・は＝連用形にもつく）
+const B_SKIP = {"未然形":["り"], "連体形":["べし","まじ","らむ","めり","らし","と"], "連用形":["に","は"]};
 const rowOf = k => ROWS.find(r=>r.k===k);
 const ksOf = q => q.ks || [q.k];
 const spells = q => ksOf(q).map(k=>`${k}：${rowOf(k).spell}`).join("<br>");
@@ -147,7 +150,7 @@ function makeQuestions(){
   // B: 〇〇形につくのはどれ？ 2問（誤答はその形につかない語から）
   pickN(FORMS.filter(k=>k!=="命令形"),2).forEach(k=>{
     const right = pickN(rowOf(k).words,1)[0];
-    const others = [...new Set(ROWS.filter(r=>r.k!==k).flatMap(r=>r.words))].filter(w=>!rowOf(k).words.includes(w));
+    const others = [...new Set(ROWS.filter(r=>r.k!==k).flatMap(r=>r.words))].filter(w=>!rowOf(k).words.includes(w) && !(B_SKIP[k]||[]).includes(w));
     const wrong = pickN(others,3);
     list.push({type:"B", label:`${k}につくのはどれ？`, word:k, a:right, opts:shuffle([right,...wrong]), k});
   });
