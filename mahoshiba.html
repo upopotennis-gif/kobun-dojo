@@ -93,22 +93,22 @@ nav.dojo-nav a[aria-current]{background:var(--enji);border-color:var(--enji);col
 <div class="wrap" id="app"></div>
 
 <script>
-// まほしば（接続ごとの表）。「ば」「なり」「たり」は2か所に出るので、2つの活用形をセットで答える
+// まほしば（接続ごとの表）。「ば」「なり」は2か所に出るので、2つの活用形をセットで答える
+// 「たり」は連用形だけ（完了）。呪文の「体言なりたり」の「たり」は断定で、体言にだけつく（連体形にはつかない）ので、連体形の行には入れない
 const ROWS = [
   {k:"未然形", words:["まほし","ば","じ","まし","しむ","で","む","ず","むず","す","らる","さす","る"], spell:"「まほしば！」じんま疹で、ムズムズすらる。さする。"},
   {k:"連用形", words:["、（読点）","き","けむ","つ","て","つつ","けり","ながら","用言","たし","たり","ぬ"], spell:"天気けむって、筒蹴りながら、用足したりぬ。"},
   {k:"終止形", words:["。（句点）","べし","まじ","らむ","なり","めり","らし","と"], spell:"メリー、ラッシー、泊まるべし。まじらんなり。"},
-  {k:"連体形", words:["を","に","の","は","が","もの","こと","ごとし","体言","なり","たり"], spell:"鬼の歯が、物事ごとし。体言なりたり。"},
+  {k:"連体形", words:["を","に","の","は","が","もの","こと","ごとし","体言","なり"], spell:"鬼の歯が、物事ごとし。体言なりたり。"},
   {k:"已然形", words:["ど","ども","ば","り"], spell:"ドドモバリ！"},
   {k:"命令形", words:["！"], spell:"！（命令して言い切る）"},
 ];
 const FORMS = ROWS.map(r=>r.k);
-const TWICE = new Set(["ば","なり","たり"]);
+const TWICE = new Set(["ば","なり"]);
 const UNIQUE = ROWS.flatMap(r=>r.words.filter(w=>!TWICE.has(w)).map(w=>({w,k:r.k})));
 const PAIRS = [
   {w:"ば", ks:["未然形","已然形"]},
   {w:"なり", ks:["終止形","連体形"]},
-  {w:"たり", ks:["連用形","連体形"]},
 ];
 const PAIR_OPTS = ["未然形・已然形","終止形・連体形","連用形・連体形","未然形・連用形"];
 const rowOf = k => ROWS.find(r=>r.k===k);
@@ -136,7 +136,7 @@ function setBest(v){ try{ localStorage.setItem("mahoshiba-best10", JSON.stringif
 
 function makeQuestions(){
   const list=[];
-  // A: 「〜」は何形につく？ 6問。ば・なり・たりは「2つセット」の4択
+  // A: 「〜」は何形につく？ 6問。ば・なりは「2つセット」の4択
   const poolA = [...UNIQUE.map(x=>({w:x.w,k:x.k})), ...PAIRS, ...PAIRS];  // セットの語も出やすくする
   const seen = new Set();
   [pickN(PAIRS,1)[0], ...shuffle(poolA)].forEach(x=>{  // セットの問題は毎回かならず1問以上
@@ -254,7 +254,8 @@ function table(){
     <h1 style="font-size:40px">まほしば</h1>
     <p class="lead">下につく言葉（接続）で見分ける活用形</p>
     <div class="tbl">${ROWS.map(r=>`<div class="tr"><div class="k">${r.k}</div><div class="w">${r.words.join("　")}</div><div class="s">${r.spell}</div></div>`).join("")}</div>
-    <p class="note">「ば」は未然形と已然形、「なり」は終止形と連体形、「たり」は連用形と連体形の両方に出てくる。クイズでは2つをセットで答える。</p>
+    <p class="note">「ば」は未然形と已然形、「なり」は終止形と連体形の両方に出てくる。クイズでは2つをセットで答える。</p>
+    <p class="note">「たり」は連用形につく。呪文の「体言なりたり」の「たり」は別の語（断定）で、体言にだけつく（連体形にはつかない）。</p>
     <button class="primary" id="go">スタート</button>
     <button class="ghost" id="hm">はじめに戻る</button>
     <a class="print" href="https://upopotennis-gif.github.io/kobun-dojo/mahoshiba.pdf" target="_blank" rel="noopener">まほしばのプリント（A4・PDF）</a>`;
